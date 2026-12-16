@@ -1,5 +1,7 @@
 # Interactive Koi Pond
 
+**[Open the live demo](https://tuvish.github.io/interactive-koi-pond/)**
+
 Five koi swim beneath lily pads and shifting patches of sunlight. Watch a tail flick leave a wake, or tap a fish to see it leap and splash back into the water.
 
 ## Run locally
