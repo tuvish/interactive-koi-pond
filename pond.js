@@ -51,11 +51,11 @@
     [0.168, 0.666, 10, 1.3], [0.305, 0.235, 16, 4.26], [0.336, 0.264, 9, 2.4],
   ];
   const koi = [
-    { name:'orange', u:0.218, v:0.45, heading:-0.23, phase:3.43, pace:0.31, length:119, skin:'#fae6c9', shadow:'#b09873', patches:'#e15c2f' },
-    { name:'silver', u:0.767, v:0.62, heading:-2.92, phase:1.14, pace:0.35, length:98, skin:'#deebe4', shadow:'#7f9a90', patches:'#465962' },
-    { name:'gold', u:0.557, v:0.37, heading:0.17, phase:5.08, pace:0.39, length:83, skin:'#f4b64e', shadow:'#ac5834', patches:'#ffdb88' },
-    { name:'red-crowned', u:0.416, v:0.782, heading:-0.6, phase:2.36, pace:0.43, length:68, skin:'#fff3db', shadow:'#a59b81', patches:'#ec4625' },
-    { name:'copper', u:0.65, v:0.805, heading:-2.6, phase:0.32, pace:0.53, length:54, skin:'#ef8743', shadow:'#9d4325', patches:'#fff0bb' },
+    { name:'orange', u:0.218, v:0.45, heading:-0.23, phase:3.43, pace:0.145, length:119, skin:'#fae6c9', shadow:'#b09873', patches:'#e15c2f' },
+    { name:'silver', u:0.767, v:0.62, heading:-2.92, phase:1.14, pace:0.16, length:98, skin:'#deebe4', shadow:'#7f9a90', patches:'#465962' },
+    { name:'gold', u:0.557, v:0.37, heading:0.17, phase:5.08, pace:0.176, length:83, skin:'#f4b64e', shadow:'#ac5834', patches:'#ffdb88' },
+    { name:'red-crowned', u:0.416, v:0.782, heading:-0.6, phase:2.36, pace:0.19, length:68, skin:'#fff3db', shadow:'#a59b81', patches:'#ec4625' },
+    { name:'copper', u:0.65, v:0.805, heading:-2.6, phase:0.32, pace:0.212, length:54, skin:'#ef8743', shadow:'#9d4325', patches:'#fff0bb' },
   ];
   for (const fish of koi) {
     fish.start = fish.dart = -Infinity;
@@ -66,9 +66,12 @@
     fish.reach = 1;
     fish.tempo = Math.sqrt(fish.length/100);
     fish.beat = fish.finBeat = fish.phase;
-    fish.speed = fish.pace;
+    fish.speed = fish.pace * 0.88;
+    fish.fins = [-1,1].map(side => ({side, open:0.7, tip:0.7}));
+    fish.tailLag = 0;
+    fish.brake = 0;
     fish.course = fish.heading;
-    fish.changeAt = fish.phase;
+    fish.changeAt = 1.2 + fish.phase;
     fish.cruiseUntil = fish.phase * 0.75;
     fish.drive = 0.55;
   }
@@ -579,15 +582,15 @@
     const x = a.u*width, y = a.v*height;
     const hx = Math.cos(a.heading), hy = Math.sin(a.heading);
     if (time >= a.changeAt) {
-      a.changeAt = time + 2.8 + random()*4.2;
-      a.course = a.heading + (random()-0.5)*1.85;
+      a.changeAt = time + 5.2 + random()*5.8;
+      a.course = a.heading + (random()-0.5)*1.55;
     }
-    const drift = 0.24*Math.sin(0.65*time + a.phase) + 0.13*Math.sin(time*1.18+a.phase*3);
-    const lead = size*(0.54 + 0.72*a.speed);
+    const drift = 0.19*Math.sin(0.36*time+a.phase) + 0.085*Math.sin(0.65*time+a.phase*3);
+    const lead = size*(0.60 + 0.83*a.speed);
     const aheadX = x + lead*hx, aheadY = y + lead*hy;
     let dx = Math.cos(a.course+drift), dy = Math.sin(a.course+drift);
     const push = (distance, buffer) => 3.4*smooth(1-distance/buffer);
-    const bank = size*0.84;
+    const bank = size*0.94;
     dx += push(aheadX, bank)-push(width-aheadX, bank);
     dy += push(aheadY, bank)-push(height-aheadY, bank);
     // Round the lower-right bank around the playback control.
@@ -597,16 +600,29 @@
     dx -= corner*(left>=above ? 1 : 0.46);
     dy -= corner*(above>=left ? 1 : 0.46);
     // A gentle preference for different depths of the open channel.
-    dy += limit((0.56+0.16*Math.sin(a.phase+0.23*time)-a.v)*1.4,0.56);
+    dy += limit((0.56+0.18*Math.sin(a.phase+0.14*time)-a.v)*1.4,0.56);
     let clearance = 1;
     for (const other of koi) {
       if (a === other || !other.pose || other.pose.depth > 0.45 || other.pose.jump) continue;
       const rx = x-other.pose.x, ry = y-other.pose.y;
       const distance = Math.max(1,Math.hypot(rx,ry));
-      const radius = size*0.4 + other.pose.size*0.39;
+      const radius = (size + other.pose.size)*0.46;
       const closing = clamp(-(hx*rx+hy*ry)/distance);
       const near = smooth(1.65-distance/radius);
-      const force = 1.8*near;
+      // Look ahead before the noses meet. Pass on opposite sides of
+      // a shared path and coast early when another fish is crossing.
+      const relativeX = hx*a.speed*size - Math.cos(other.heading)*other.speed*other.pose.size;
+      const relativeY = hy*a.speed*size - Math.sin(other.heading)*other.speed*other.pose.size;
+      const meet = -(rx*relativeX+ry*relativeY)/(1+relativeX**2+relativeY**2);
+      if (meet>0 && meet<4.8) {
+        const gapX = rx+relativeX*meet, gapY = ry+relativeY*meet;
+        const risk = smooth(meet/0.8)*smooth(1-meet/4.8)*smooth(1-Math.hypot(gapX,gapY)/radius);
+        const side = Math.tanh(6*(hx*gapY-hy*gapX)/radius+0.48);
+        dx -= hy*side*risk*2.8;
+        dy += hx*side*risk*2.8;
+        clearance = Math.min(clearance,1-0.52*risk);
+      }
+      const force = 2.3*near;
       // Briefly match a nearby fish travelling in the same direction.
       const align = 0.28*(1-near)*smooth(3-distance/radius)*Math.max(0,Math.cos(a.heading-other.heading));
       dx += Math.cos(other.heading)*align;
@@ -639,29 +655,34 @@
     if (Math.abs(steer)>2.55 && Math.abs(a.turn)>0.18) steer = Math.sign(a.turn)*Math.abs(steer);
     // Limit curvature during a glide. Push off the inside pectoral fin
     // before tightening a turn instead of pivoting around a fixed point.
-    const rate = Math.min(0.94*Math.sqrt(100/a.length),0.12+2.18*a.speed)+0.73*burst;
+    const rate = Math.min(0.36*Math.sqrt(100/a.length),0.043+1.89*a.speed)+0.72*burst;
     const previousHeading = a.heading;
-    a.turn = airborne ? 0 : ease(a.turn,limit(steer*1.55,rate),3.9,dt);
+    const targetTurn = rate*Math.tanh(steer*0.86/rate);
+    a.turn = airborne ? 0 : ease(a.turn,targetTurn,2.35+burst*2,dt);
     a.heading += a.turn*dt;
-    a.bend = ease(a.bend, limit(a.turn/(0.54+a.speed),1.06), 3.3, dt);
+    a.bend = ease(a.bend,limit(a.turn/(0.18+a.speed),1),2.7,dt);
     if (Math.abs(a.turn)>rate*0.65) a.course = a.heading + a.turn*0.24;
-    const drag = 1 - 0.2*Math.abs(a.turn)/rate;
-    const targetSpeed = Math.max(0.22*Math.abs(a.turn),speed*drag*clearance);
-    const response = burst>0.1 ? 10 : targetSpeed>a.speed ? 3.2 : 1.27;
+    const drag = 1 - 0.17*clamp(Math.abs(a.turn)/rate);
+    const targetSpeed = Math.max(0.36*Math.abs(a.turn),speed*drag*clearance);
+    a.brake = ease(a.brake,clamp((a.speed-targetSpeed)/a.pace),3,dt);
+    const response = burst>0.1 ? 9 : a.speed>2*a.pace ? 3.5 : targetSpeed>a.speed ? 1.8 : 0.84;
     a.speed = airborne ? speed : ease(a.speed,targetSpeed,response,dt);
     const distance = a.speed*size*dt;
     const vx = Math.cos(a.heading), vy = Math.sin(a.heading);
     const edge = size*0.46;
     const roomX = ((vx>0 ? width-x : x)-edge)/Math.max(0.001,Math.abs(vx));
     const roomY = ((vy>0 ? height-y : y)-edge)/Math.max(0.001,Math.abs(vy));
-    const moveX = vx*distance*smooth(roomX/(size*0.42));
-    const moveY = vy*distance*smooth(roomY/(size*0.42));
+    // Guide the shoulders along the path. The nose leads by a short distance,
+    // so it can look into a turn without sweeping the whole body sideways.
+    const pivot = size*0.154;
+    const moveX = (vx*distance-pivot*(vx-hx))*smooth(roomX/(size*0.42));
+    const moveY = (vy*distance-pivot*(vy-hy))*smooth(roomY/(size*0.42));
     a.u += moveX/width;
     a.v += moveY/height;
 
     // Keep one heading sample per 2% of body length travelled. This holds
     // the tail in the old channel while the front enters a bend.
-    const step = Math.hypot(moveX,moveY)/size;
+    const step = Math.hypot(moveX+pivot*(vx-hx),moveY+pivot*(vy-hy))/size;
     a.travel += step;
     while (a.travel >= 0.02) {
       a.travel -= 0.02;
@@ -677,7 +698,7 @@
   function swim(fish, dt) {
     const age = (time-fish.start)/fish.tempo;
     const since = time-fish.dart;
-    const dart = smooth(since/0.14)*(1-smooth((since-0.23)/0.68));
+    const dart = smooth(since/0.22)*(1-smooth((since-0.28)/0.84));
     const kick = smooth((age-0.075)/0.115)*(1-smooth((age-entry)/0.38));
     const burst = Math.max(dart,kick);
     const phase = age-launch;
@@ -685,31 +706,43 @@
     const dive = 0.64*smooth((age-entry)/0.39)*(1-smooth((age-0.96)/0.94));
     // Each fish rises and sinks on a separate rhythm. Even when gliding
     // just under the surface, its shoulders part the water.
-    const rise = smooth(0.58 + 0.43*Math.sin(time*0.77+fish.phase) +
-      0.21*Math.sin(time*1.37+fish.phase*2.5));
+    const rise = smooth(0.56 + 0.41*Math.sin(time*0.39+fish.phase) +
+      0.19*Math.sin(time*0.72+fish.phase*2.5));
     const shallow = (0.025 + 0.975*rise)*(1-dive)*(1-jump);
     const depth = 0.24*(1-rise)*(1-smooth(age/launch)+smooth((age-0.94)/0.95))+dive;
     // Alternate short groups of powered tail beats and longer inertial glides.
     if (time >= fish.cruiseUntil) {
       fish.coasting = !fish.coasting;
-      fish.cruiseUntil = time + (fish.coasting ? 0.7+1.7*random() : 1.4+2.1*random());
+      fish.cruiseUntil = time + (fish.coasting ? 2.2+2.4*random() : 1.9+1.9*random());
     }
-    const effort = fish.coasting ? 0.07 : 0.76+0.2*Math.sin(time*1.8+fish.phase);
-    fish.drive = ease(fish.drive,effort,fish.coasting ? 2.9 : 4,dt);
-    const drive = clamp(fish.drive + Math.abs(fish.turn)*0.24);
-    const cadence = Math.sqrt(94/fish.length);
-    // A quiet, continuous stroke during glides. The rear fin does most
-    // of the work, with one compact kick to start a breach.
-    fish.beat += dt*cadence*(2.85+2.55*drive+4.1*burst)*(1-0.72*jump);
-    fish.finBeat += dt*cadence*(2.68-1.3*drive+0.47*Math.abs(fish.turn));
-    const push = 1+0.105*Math.cos(2*(fish.beat-4.65));
-    const cruise = fish.pace*(0.52+0.77*drive*push);
-    const speed = mix(cruise+1.12*dart,fish.reach*1.81/fish.tempo,kick);
+    const effort = fish.coasting ? 0.065 : 0.78+0.14*Math.sin(time*1.1+fish.phase);
+    fish.drive = ease(fish.drive,effort,fish.coasting ? 1.65 : 2.35,dt);
+    const drive = clamp(fish.drive+0.21*Math.abs(fish.bend));
+    const cadence = (94/fish.length)**0.32;
+    // The wake and sunlight run on their own clocks. A stroke puts energy
+    // into the tail first, then momentum carries the koi through the glide.
+    fish.beat += dt*cadence*(1.68+1.77*drive+4.8*burst)*(1-0.72*jump);
+    fish.finBeat += dt*cadence*(1.84-0.5*drive+0.5*Math.abs(fish.bend));
+    const thrust = 1+0.16*Math.cos(2*(fish.beat-3.9));
+    const cruise = fish.pace*(0.55+0.69*drive*thrust);
+    const speed = mix(cruise+0.46*dart,fish.reach*1.81/fish.tempo,kick);
     navigate(fish,dt,speed,burst,jump>0);
+
+    // Spread the inside fin to brake. Its soft trailing edge catches up
+    // after the leading ray, especially as the fin folds on recovery.
+    for (const fin of fish.fins) {
+      const stroke = fish.finBeat + fin.side*(0.36+0.68*fish.bend);
+      const target = clamp(0.59+0.23*Math.sin(stroke)+0.33*fin.side*fish.bend
+        +0.24*fish.brake+0.08*(1-drive)-0.55*burst);
+      fin.open = ease(fin.open,target,5.4,dt);
+      fin.tip = ease(fin.tip,fin.open,3.5,dt);
+    }
     const size = fish.length*scale*(1-0.064*depth);
     const x = fish.u*width, y = fish.v*height;
-    const angle = fish.heading+0.023*drive*Math.sin(fish.beat);
-    const flex = (0.14+0.25*drive+0.16*burst)*(1-jump*0.72);
+    const angle = fish.heading + 0.011*drive*Math.sin(fish.beat-0.5);
+    const flex = (0.095+0.34*drive+0.18*burst)*(1-jump*0.72);
+    const tailLoad = flex*Math.sin(fish.beat-3.85);
+    fish.tailLag = ease(fish.tailLag,tailLoad,4.1,dt);
     const windup = fish.kick*(0.33*arc(age/launch)**2-0.16*arc((age-launch)/0.29)**2);
     const lift = 0.21*fish.reach*arc((phase-0.36*delay)/flight);
     fish.pose = {x,y,angle,size,lift,jump,phase,depth,shallow,flex,drive,burst,windup};
@@ -752,9 +785,14 @@
     for (let i=0;i<=21;i++) {
       const d = i<=18 ? 0.039*i : 0.702+(i-18)*0.078;
       const body = smooth((d-0.085)/0.57);
-      const history = trailingAngle(fish,Math.max(0,d-0.1));
-      const follow = history*smooth(d/0.29)*(1-0.18*jump);
-      const wave = flex*(0.018+1.34*d*d)*Math.sin(fish.beat-6.5*d);
+      // Keep the skull rigid. The midsection traces the shoulder path,
+      // and the broad tail web flexes behind its narrower muscular base.
+      const history = trailingAngle(fish,Math.max(0,d-0.19));
+      const follow = history*smooth((d-0.12)/0.18)*(1-0.18*jump);
+      const rear = clamp((d-0.14)/0.562);
+      const web = clamp((d-0.702)/0.234);
+      const stroke = flex*rear**1.65*Math.sin(fish.beat-5.48*Math.min(d,0.702));
+      const wave = mix(stroke,1.5*fish.tailLag,web);
       const bend = follow + wave + windup*body;
       if (i>0) {
         const length = i<=18 ? 0.039 : 0.078;
@@ -826,7 +864,7 @@
       }
     }
     paint.globalAlpha = 1-depth*0.82;
-    const fan = (0.111+0.023*(1-drive)+0.012*Math.cos(2*fish.beat-9.8))*(1-0.32*jump);
+    const fan = (0.132+0.019*(1-drive)-0.044*Math.abs(fish.tailLag))*(1-0.32*jump);
     const fin = paint.createLinearGradient(end.x,end.y,tailX,tailY);
     fin.addColorStop(0,fish.shadow);
     fin.addColorStop(0.48,fish.skin+'a6');
@@ -849,30 +887,42 @@
       paint.bezierCurveTo(...edge(1,w*0.36),...edge(2,w),...edge(3,w));
       paint.stroke();
 
-      // Pectorals spread to brake and steer, then fold back on recovery.
-      const stroke = fish.finBeat + side*0.62;
-      const spread = clamp(0.56 + 0.29*Math.sin(stroke) + 0.24*side*fish.turn
-        + 0.22*(1-drive) - 0.47*burst);
-      const sweep = 0.095 + 0.086*(1-spread) + 0.025*Math.cos(stroke);
-      const reach = (0.035 + 0.083*spread)*(1-0.66*jump);
+      // Small paired pelvic fins trail the belly.
+      const hip = spine[12];
+      const flutter = 0.012*Math.sin(fish.finBeat-0.88+side*0.3);
+      paint.fillStyle = fish.skin+'94';
+      ellipse(paint,hip.x-hip.c*0.044-side*hip.s*0.070,
+        hip.y-hip.s*0.044+side*hip.c*0.070,0.068,0.021+flutter*0.5,
+        hip.bend-side*(0.38+flutter*6));
+    }
+
+    for (const {side,open,tip} of fish.fins) {
+      const shoulder = spine[5];
+      const span = (0.043+0.113*open)*(1-0.7*jump);
+      const sweep = 0.07+0.114*(1-tip);
+      const trailing = span*(0.67+0.65*(tip-open));
       paint.save();
-      paint.translate(spine[5].x,spine[5].y+side*0.066);
-      paint.rotate(spine[5].bend);
+      paint.translate(shoulder.x-side*shoulder.s*0.067,shoulder.y+side*shoulder.c*0.067);
+      paint.rotate(shoulder.bend);
       paint.scale(1,side);
-      const web = paint.createLinearGradient(0,0,-sweep,reach);
+      const web = paint.createLinearGradient(0,0,-sweep,span);
       web.addColorStop(0,fish.shadow);
-      web.addColorStop(0.55,fish.skin+'be');
-      web.addColorStop(1,fish.skin+'54');
+      web.addColorStop(0.54,fish.skin+'cd');
+      web.addColorStop(1,fish.skin+'62');
       paint.fillStyle = web;
       paint.beginPath();
       paint.moveTo(0.012,0);
-      paint.bezierCurveTo(0.02,reach*0.64,-sweep*0.54,reach*1.16,-sweep,reach);
-      paint.quadraticCurveTo(-sweep-0.028,reach*0.41,-0.064,0);
+      paint.bezierCurveTo(0.018,span*0.61,-sweep*0.4,span*1.17,-sweep,span);
+      paint.bezierCurveTo(-sweep-0.047,span*0.9,-sweep-0.038,trailing*0.56,-0.05,0);
       paint.fill();
-      paint.beginPath();
-      paint.moveTo(0.005,0);
-      paint.quadraticCurveTo(-sweep*0.38,reach*0.81,-sweep,reach);
-      paint.stroke();
+      paint.strokeStyle = fish.skin+'99';
+      paint.lineWidth = 0.007;
+      for (const ray of [0.35,0.68,1]) {
+        paint.beginPath();
+        paint.moveTo(0,0);
+        paint.quadraticCurveTo(-sweep*0.25,span*0.58*ray,-sweep,span*ray);
+        paint.stroke();
+      }
       paint.restore();
     }
 
@@ -942,10 +992,10 @@
       if (jump || shallow<0.68 || drive<0.34 || time<(fish.wakeAt ?? 0)) continue;
       // Capillary rings shed from the outside of the stroke as the fin
       // turns around near the waterline. Leave their centres behind.
-      if (Math.abs(Math.sin(fish.beat-4.95))<0.9) continue;
+      if (Math.abs(Math.sin(fish.beat-3.55))<0.94) continue;
       waveAt(fish.tail.x,fish.tail.y,0.49*fish.length+13,
-        (0.48+0.5*drive)*shallow,1.75);
-      fish.wakeAt = time+0.78+0.55*random();
+        (0.32+0.43*drive)*shallow,1.88);
+      fish.wakeAt = time+1.25+0.58*random();
     }
   }
 
