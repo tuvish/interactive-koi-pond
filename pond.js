@@ -549,6 +549,8 @@
       paint.stroke();
     }
     if (bloom) {
+      // Keep the insect on the near petal as the lily moves.
+      perches[u<0.5 ? 0 : 1] = [x+(u<0.5 ? 1 : -1)*size*0.54,y-size*0.19];
       paint.translate(-0.26,-0.21);
       paint.fillStyle = '#0b3935a6';
       ellipse(paint,0.14,0.18,0.71,0.65);
@@ -1086,6 +1088,92 @@
     output.putImageData(framePixels, 0, 0);
   }
 
+  // The landing sites move with the same ripple offsets as the flowers.
+  const perches = [];
+  function drawDragonfly(t) {
+    const [west,east] = perches;
+    const top = 0;
+    const above = (u,v) => [u*width, top+v*(height-top)];
+    const start = above(0.71,0.195);
+    const right = above(0.81,0.28);
+    const left = above(0.25,0.55);
+    const high = above(0.36,0.33);
+    // Time, location, heading, altitude, curvature of the next short flight.
+    // Repeated locations are hovers or pauses with feet on a petal.
+    const path = [
+      [0,start,0.62,1,-0.12], [1.5,right,0.44,0.83,0],
+      [2.35,right,0.75,0.8,0.12], [3.75,east,0.34,0,0],
+      [7.3,east,0.34,0,-0.24], [8.8,right,-2.85,0.95,0],
+      [9.7,right,-3.38,1,0.16], [13.6,left,-3.65,0.8,0],
+      [14.5,left,-3.99,0.69,-0.12], [16.25,west,-3.54,0,0],
+      [20,west,-3.54,0,0.16], [21.55,left,-0.65,0.94,0],
+      [22.3,left,-0.93,0.91,-0.13], [24.2,high,-0.53,1,0],
+      [25.3,high,-0.26,0.81,-0.18], [28,start,0.62,1,0]
+    ];
+    const clock = t%28;
+    const i = path.findIndex(p=>p[0]>clock);
+    const [a,from,yaw,z,bow] = path[i-1];
+    const [b,to,nextYaw,nextZ] = path[i];
+    const u = (clock-a)/(b-a);
+    const p = smooth(u);
+    const lift = mix(z,nextZ,smooth(nextZ>z ? u*1.65 : (u-0.33)*1.5));
+    const curve = bow*arc(p);
+    const x = mix(from[0],to[0],p)-(to[1]-from[1])*curve + lift*(3*Math.sin(3*t)+Math.cos(5.1*t));
+    const y = mix(from[1],to[1],p)+(to[0]-from[0])*curve + lift*(2*Math.cos(4*t)+1.6*Math.sin(2.9*t));
+    const face = yaw+angleDiff(nextYaw,yaw)*smooth(z===0 ? u*1.9 : u)
+      + lift*(0.065*Math.sin(5*t)+bow*2*Math.sin(tau*p));
+    const unit = Math.max(scale,0.62,0.84*width/columns/2)*(1+0.09*lift);
+    const shadow = unit*(1.3+9*lift);
+    const beat = tau*8.35*t+0.6*Math.sin(3.2*t);
+    const flying = smooth(lift*4);
+    const twitch = Math.pow(Math.max(0,Math.cos(3.7*t)),24)*(1-flying);
+    for (const shade of [true,false]) {
+      paint.save();
+      paint.translate(x+(shade ? shadow*0.68 : 0),y+(shade ? shadow : 0));
+      paint.rotate(face);
+      paint.scale(unit,unit);
+      if (shade) paint.globalAlpha = 0.49-0.25*lift;
+      // Forewings and hindwings beat out of phase and flatten when perched.
+      for (const side of [-1,1]) for (const front of [true,false]) {
+        const stroke = Math.sin(beat+(front?0:1.35)+side*0.12);
+        const span = (front?18:16.5)*(1-flying*(0.25+0.21*stroke)-0.08*twitch);
+        const sweep = (front?3.2:-6.4)+flying*stroke*2.4+1.4*twitch;
+        const root = front ? 0.95 : -0.85;
+        paint.save();
+        paint.translate(root,0);
+        paint.scale(1,side);
+        paint.fillStyle = shade ? '#02181d' : 'rgba(217,249,246,'+(0.65+0.18*stroke*flying)+')';
+        paint.beginPath();
+        paint.moveTo(0,0);
+        paint.bezierCurveTo(1.9,span*0.26,sweep+3.3,span*0.87,sweep,span);
+        paint.bezierCurveTo(sweep-2.1,span*1.05,sweep-4.7,span*0.69,0,0);
+        paint.fill();
+        if (!shade) {
+          paint.strokeStyle = '#fffde7d9';
+          paint.lineWidth = 0.78;
+          paint.beginPath();
+          paint.moveTo(0,1);
+          paint.lineTo(sweep,span*0.95);
+          paint.stroke();
+        }
+        paint.restore();
+      }
+      paint.fillStyle = shade ? '#02181d' : '#062731';
+      ellipse(paint,-5.1,0,10.9,1.32);
+      ellipse(paint,0.5,0,4.3,2.7);
+      if (!shade) {
+        paint.fillStyle = '#5de4de';
+        ellipse(paint,0,0,3.2,1.76);
+        for (let j=0;j<5;j++) ellipse(paint,-4.6-2.36*j,0,0.89,0.95);
+        paint.fillStyle = '#103e4b';
+        for (const side of [-1,1]) ellipse(paint,4,1.33*side,1.77,1.65);
+        paint.fillStyle = '#dffff7';
+        ellipse(paint,3.8,-1.45,1.0,0.83);
+      }
+      paint.restore();
+    }
+  }
+
   function render(dt = 0) {
     for (const fish of koi) swim(fish, dt);
     paint.setTransform(columns / width, 0, 0, rows / height, 0, 0);
@@ -1098,6 +1186,7 @@
     for (const fish of koi) if (fish.pose.jump) drawKoi(fish,true);
     drawRipples();
     updateWaves();
+    drawDragonfly(time);
     paint.fillStyle = vignette;
     paint.fillRect(0, 0, width, height);
     drawCharacters();
