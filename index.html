@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c3436">
+  <meta name="description" content="Watch five koi swim through a sunlit ASCII pond. Tap a fish to make it leap or touch the water to send out ripples.">
+  <title>Interactive Koi Pond</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="pond.js"></script>
+</head>
+<body>
+  <main class="pond" data-pond aria-label="Interactive koi pond">
+    <canvas aria-hidden="true"></canvas>
+    <noscript>Enable JavaScript to see the koi pond.</noscript>
+    <span class="pond__hint" aria-hidden="true">Tap a koi to make it jump</span>
+    <button class="pond__toggle" type="button" hidden>Pause pond</button>
+  </main>
+</body>
+</html>
