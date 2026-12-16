@@ -13,8 +13,9 @@ Download the ZIP from **Code → Download ZIP**, extract it, and open `index.htm
 ## Controls
 
 - Click or tap a koi to make it jump.
+- Move your cursor near the dragonfly or tap it to send it to another lily pad.
 - Move the mouse across the surface or tap open water to send out ripples.
-- Press **Tab** to focus a koi, then **Enter** or **Space** to make it jump.
+- Press **Tab** to focus a koi or the dragonfly, then **Enter** or **Space** to activate it.
 - Select **Pause pond** to freeze the scene or **Play pond** to resume. The pond starts paused if your device requests reduced motion.
 
 ## How it works

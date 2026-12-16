@@ -1090,7 +1090,71 @@
 
   // The landing sites move with the same ripple offsets as the flowers.
   const perches = [];
-  function drawDragonfly(t) {
+  let insect, escapeFlight, patrolStart = 0;
+  let nearInsect = false, pressedInsect = false;
+
+  function inReach(point, extra = 0) {
+    if (!insect) return false;
+    const hit = Math.max(22, 18*insect.unit*cssScale+4);
+    return Math.hypot(point.x-insect.x,point.y-insect.y)*cssScale <= hit+extra;
+  }
+
+  function startle(point) {
+    if (paused || !insect || (escapeFlight && time-escapeFlight.start < 0.45)) return;
+    const {x,y,face,lift} = insect;
+    const distance = ([px,py]) => Math.hypot(px-x,py-y);
+    const target = distance(perches[0]) > distance(perches[1]) ? 0 : 1;
+    const [tx,ty] = perches[target];
+    const dx = x-point.x, dy = y-point.y;
+    const away = Math.hypot(dx,dy)*cssScale > 3 ? Math.atan2(dy,dx) : Math.atan2(ty-y,tx-x);
+    const reach = Math.min(0.15*width,0.18*height,72*scale);
+    const top = 0;
+    // Keep the first dodge inside the pond.
+    const x1 = Math.max(0.06*width,Math.min(width*0.94,x+reach*Math.cos(away)));
+    const y1 = Math.max(top+24,Math.min(height-26,y+reach*Math.sin(away)-reach*0.28));
+    escapeFlight = {
+      start:time, target, face, lift,
+      from:[x/width,y/height], dodge:[x1/width,y1/height],
+      duration:1.95+Math.min(1.65,distance(perches[target])/350)
+    };
+    pond.classList.add('has-played');
+    syncAnimation();
+  }
+
+  function escapePose(t) {
+    const f = escapeFlight;
+    const age = t-f.start;
+    const [tx,ty] = perches[f.target];
+    const side = f.target ? 1 : -1;
+    const landingYaw = f.target ? 0.34 : -3.54;
+    const x0 = f.from[0]*width, y0 = f.from[1]*height;
+    const x1 = f.dodge[0]*width, y1 = f.dodge[1]*height;
+    const x2 = tx-side*Math.min(0.10*width,56*scale);
+    const y2 = Math.max(0+26,ty-Math.min(0.064*height,25*scale));
+    const course = Math.atan2(y2-y1,x2-x1);
+    // Spring away, then drift in an arc to a short hover over the new pad.
+    const rise = smooth(age/0.25);
+    const dodge = smooth(age/0.38);
+    const cross = smooth((age-0.24)/(f.duration-1.04));
+    const settle = smooth((age-f.duration+0.64)/0.64);
+    const lift = mix(f.lift,1,rise)*(1-0.24*cross)*(1-settle);
+    const drift = lift*rise;
+    const x = mix(mix(mix(x0,x1,dodge),x2,cross),tx,settle)
+      + drift*2.5*Math.sin(6*age);
+    const y = mix(mix(mix(y0,y1,dodge),y2,cross),ty,settle)
+      - Math.min(0.115*height,0.11*Math.abs(x2-x1))*arc(cross)
+      + drift*2*Math.sin(9*age);
+    const turn = f.face+(angleDiff(course,f.face)-side*0.34*Math.sin(tau*cross))*smooth(age/0.48);
+    const face = turn+angleDiff(landingYaw,turn)*smooth((age-f.duration+0.97)/0.9);
+    if (age >= f.duration) {
+      // Rejoin the idle loop at this landing, not its previous clock position.
+      patrolStart = t-(f.target ? 3.75 : 16.25);
+      escapeFlight = null;
+    }
+    return {x,y,lift,face};
+  }
+
+  function patrolPose(t) {
     const [west,east] = perches;
     const top = 0;
     const above = (u,v) => [u*width, top+v*(height-top)];
@@ -1122,7 +1186,13 @@
     const y = mix(from[1],to[1],p)+(to[0]-from[0])*curve + lift*(2*Math.cos(4*t)+1.6*Math.sin(2.9*t));
     const face = yaw+angleDiff(nextYaw,yaw)*smooth(z===0 ? u*1.9 : u)
       + lift*(0.065*Math.sin(5*t)+bow*2*Math.sin(tau*p));
+    return {x,y,lift,face};
+  }
+
+  function drawDragonfly(t) {
+    const {x,y,lift,face} = escapeFlight ? escapePose(t) : patrolPose(t-patrolStart);
     const unit = Math.max(scale,0.62,0.84*width/columns/2)*(1+0.09*lift);
+    insect = {x,y,lift,face,unit};
     const shadow = unit*(1.3+9*lift);
     const beat = tau*8.35*t+0.6*Math.sin(3.2*t);
     const flying = smooth(lift*4);
@@ -1201,6 +1271,7 @@
       return;
     }
     pointer = null;
+    nearInsect = pressedInsect = false;
     canvas.style.cursor = '';
     // Keep the short side wide enough for the largest koi to turn on phones.
     height = Math.max(360, Math.min(820, 355 * cssHeight / cssWidth));
@@ -1265,6 +1336,8 @@
     toggle.textContent = paused ? 'Play pond' : 'Pause pond';
     pond.classList.toggle('is-paused', paused);
     for (const fish of koi) fish.button.disabled = paused;
+    dragonButton.disabled = paused;
+    nearInsect = pressedInsect = false;
     if (paused) canvas.style.cursor = '';
     syncAnimation();
   }
@@ -1321,7 +1394,13 @@
   }
 
   function updateTargets() {
-    if (pointer && !paused) canvas.style.cursor = pick(pointer) ? 'pointer' : '';
+    const span = Math.max(44,36*insect.unit*cssScale+8);
+    dragonButton.style.width = dragonButton.style.height = span+'px';
+    dragonButton.style.transform = `translate(${insect.x*cssScale-span/2}px,${insect.y*cssScale-span/2}px)`;
+    if (pointer && !paused) {
+      if (!inReach(pointer,44)) nearInsect = false;
+      canvas.style.cursor = inReach(pointer) || pick(pointer) ? 'pointer' : '';
+    }
     for (const fish of koi) {
       const { x, y, angle, size } = fish.pose;
       const button = fish.button;
@@ -1347,11 +1426,28 @@
     fish.button = button;
   }
 
+  const dragonButton = document.createElement('button');
+  dragonButton.type = 'button';
+  dragonButton.className = 'pond__animal';
+  dragonButton.setAttribute('aria-label', 'Send the dragonfly to another lily pad');
+  dragonButton.addEventListener('click', () => startle(insect));
+  pond.insertBefore(dragonButton, toggle);
+
   canvas.addEventListener('pointerenter', syncAnimation);
-  canvas.addEventListener('pointerdown', syncAnimation);
+  canvas.addEventListener('pointerdown', event => {
+    syncAnimation();
+    pressedInsect = !paused && inReach(locationOf(event),event.pointerType === 'touch' ? 8 : 0);
+  });
+  canvas.addEventListener('pointercancel', () => { pressedInsect = false; });
   canvas.addEventListener('pointermove', event => {
     if (paused || event.pointerType !== 'mouse') return;
     pointer = locationOf(event);
+    if (inReach(pointer,32)) {
+      if (!nearInsect) startle(pointer);
+      nearInsect = true;
+      return;
+    }
+    if (!inReach(pointer,44)) nearInsect = false;
     if (time - lastRipple > 0.22) {
       disturb(pointer.x, pointer.y);
       lastRipple = time;
@@ -1359,12 +1455,22 @@
   });
   canvas.addEventListener('pointerleave', () => {
     pointer = null;
+    nearInsect = pressedInsect = false;
     canvas.style.cursor = '';
   });
   canvas.addEventListener('click', event => {
     if (paused) return;
     syncAnimation();
     const point = locationOf(event);
+    const clicked = pressedInsect || inReach(point,8);
+    pressedInsect = false;
+    if (clicked) {
+      startle(point);
+      return;
+    }
+    // A mouse approach can start the flight just before the click arrives.
+    if (escapeFlight && time-escapeFlight.start < 0.45 &&
+        Math.hypot(point.x-escapeFlight.from[0]*width,point.y-escapeFlight.from[1]*height)*cssScale < 40) return;
     const fish = pick(point, event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents);
     if (fish) {
       react(fish);
